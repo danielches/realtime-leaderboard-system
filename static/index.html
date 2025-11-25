@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Таблица Лидеров</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; max-width: 700px; margin: 40px auto; padding: 20px; background-color: #f4f5f7; color: #172b4d; }
+        h1, h2, h3 { color: #091e42; }
+        .container { background-color: #ffffff; padding: 25px; border-radius: 5px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        input[type="text"], input[type="password"], input[type="number"] { margin: 5px 0 15px; padding: 12px; width: calc(100% - 26px); border: 2px solid #dfe1e6; border-radius: 3px; background-color: #fafbfc; }
+        input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus { border-color: #4c9aff; background-color: #fff; outline: none; }
+        button { padding: 12px 20px; margin-right: 10px; cursor: pointer; background-color: #0052cc; color: white; border: none; border-radius: 3px; font-weight: bold; font-size: 14px; }
+        button:hover { background-color: #0065ff; }
+        #result-area { margin-top: 20px; }
+        .message { padding: 15px; margin-top: 10px; border-radius: 3px; }
+        .error { background-color: #ffebe6; color: #de350b; }
+        .success { background-color: #e3fcef; color: #006644; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #dfe1e6; }
+        th { background-color: #fafbfc; }
+        tr:hover { background-color: #f4f5f7; }
+        .period-selector {display: flex;flex-direction: column;gap: 15px;margin-bottom: 20px;}
+        .radio-option {display: flex;align-items: center;cursor: pointer;}
+        .radio-option input[type="radio"] {display: none;}
+        .radio-option label::before {content: '';display: inline-block;width: 18px;height: 18px;border: 2px solid #ccc;border-radius: 50%;margin-right: 12px;transition: all 0.2s ease;}
+        .radio-option input[type="radio"]:checked + label::before {border-color: #de350b;background-image: radial-gradient(#de350b 45%, transparent 50%);}
+        .radio-option label {font-size: 16px;}
+        .current-user-row {background-color: #e3fcef !important;font-weight: bold;}
+        .user-rank-separator td {border-bottom: 2px dashed #ccc;text-align: center;font-style: italic;padding: 8px;}
+        .out-of-top-rank {background-color: #f4f5f7;font-weight: bold;}
+    </style>
+</head>
+<body>
+
+<h1>Система Рейтингов</h1>
+
+<div id="auth-screen" style="display: block;">
+    <div class="container">
+        <h2>Вход или Регистрация</h2>
+        <input type="text" id="username" placeholder="Имя пользователя">
+        <input type="password" id="password" placeholder="Пароль">
+        <button onclick="login()">Войти</button>
+        <button onclick="register()">Зарегистрироваться</button>
+    </div>
+</div>
+
+<div id="main-screen" style="display: none;">
+    <h2>Добро пожаловать, <span id="welcome-user"></span>! <button onclick="logout()" style="float: right; background-color: #5E6C84;">Выйти</button></h2>
+
+    <div class="container">
+        <h3>Отправка очков</h3>
+        <input type="number" id="scoreValue" placeholder="Количество очков">
+        <input type="text" id="gameName" value="global" placeholder="Название игры">
+        <button onclick="submitScore()">Отправить</button>
+    </div>
+
+    <div class="container">
+        <h3>Таблица лидеров</h3>
+        <div class="period-selector">
+            <div class="radio-option">
+                <input type="radio" id="period-all" name="period" value="all-time" checked>
+                <label for="period-all">Все время</label>
+            </div>
+            <div class="radio-option">
+                <input type="radio" id="period-weekly" name="period" value="weekly">
+                <label for="period-weekly">За неделю</label>
+            </div>
+            <div class="radio-option">
+                <input type="radio" id="period-daily" name="period" value="daily">
+                <label for="period-daily">За сегодня</label>
+            </div>
+        </div>
+
+        <input type="text" id="leaderboardGame" value="global" placeholder="Название игры">
+        <button onclick="getLeaderboard()">Показать топ-10</button>
+    </div>
+</div>
+
+<div id="result-area"></div>
+
+<script>
+    let currentUser = null;
+    const authScreen = document.getElementById('auth-screen');
+    const mainScreen = document.getElementById('main-screen');
+    const resultArea = document.getElementById('result-area');
+
+    window.addEventListener('DOMContentLoaded', async () => {
+        try {
+            const response = await fetch('/check-session');
+            if (response.ok) {
+                const data = await response.json();
+                currentUser = data.username;
+                showScreen('main');
+            } else {
+                showScreen('auth');
+            }
+        } catch (error) {
+            showScreen('auth');
+        }
+    });
+
+    function showMessage(text, type = 'success') {
+        resultArea.innerHTML = `<div class="message ${type}">${text}</div>`;
+    }
+
+    function showScreen(screenName) {
+        if (screenName === 'main') {
+            authScreen.style.display = 'none';
+            mainScreen.style.display = 'block';
+            document.getElementById('welcome-user').textContent = currentUser;
+            resultArea.innerHTML = '';
+        } else {
+            authScreen.style.display = 'block';
+            mainScreen.style.display = 'none';
+            currentUser = null;
+            resultArea.innerHTML = '';
+        }
+    }
+
+    async function login() {
+        const username = document.getElementById('username').value;
+        const password = document.getElementById('password').value;
+        if (!username || !password) { showMessage('Пожалуйста, введите имя и пароль.', 'error'); return; }
+
+        const response = await fetch('/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+
+        if (response.ok) {
+            const data = await response.json();
+            currentUser = data.username;
+            showScreen('main');
+        } else {
+            const errorText = await response.text();
+            showMessage(errorText, 'error');
+        }
+    }
+
+    async function register() {
+        const username = document.getElementById('username').value;
+        const password = document.getElementById('password').value;
+        if (!username || !password) { showMessage('Пожалуйста, введите имя и пароль.', 'error'); return; }
+
+        const regResponse = await fetch('/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+
+        if (regResponse.ok) {
+            await login();
+        } else {
+            const errorText = await regResponse.text();
+            showMessage(errorText, 'error');
+        }
+    }
+
+    async function logout() {
+        await fetch('/logout', { method: 'POST' });
+        showScreen('auth');
+    }
+
+    async function submitScore() {
+        const score = parseFloat(document.getElementById('scoreValue').value);
+        const game = document.getElementById('gameName').value;
+        if (!score || !game) { showMessage('Введите очки и название игры', 'error'); return; }
+
+        const response = await fetch('/submit-score', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ score, game })
+        });
+        const resultText = await response.text();
+        showMessage(resultText, response.ok ? 'success' : 'error');
+        if (response.ok) {
+            await getLeaderboard();
+        }
+    }
+
+    async function getLeaderboard() {
+        const game = document.getElementById('leaderboardGame').value;
+        const period = document.querySelector('input[name="period"]:checked').value;
+
+        const leaderboardPromise = fetch(`/leaderboard?game=${game}&period=${period}`);
+        const myRankPromise = fetch(`/my-rank?game=${game}&period=${period}`);
+
+        const [leaderboardResponse, myRankResponse] = await Promise.all([
+            leaderboardPromise,
+            myRankPromise
+        ]);
+
+        const top10Data = await leaderboardResponse.json();
+
+        let title;
+        if (period === 'daily') title = 'за сегодня';
+        else if (period === 'weekly') title = 'за неделю';
+        else title = 'за все время';
+
+        let tableHTML = `
+        <h3>Топ-10 игроков в "${game}" (${title})</h3>
+        <table>
+            <tr><th>Ранг</th><th>Игрок</th><th>Очки</th></tr>`;
+
+        let userIsInTop10 = false;
+
+        if (top10Data && top10Data.length > 0) {
+            top10Data.forEach((item, index) => {
+                const isCurrentUser = item.Member === currentUser;
+                if (isCurrentUser) {
+                    userIsInTop10 = true;
+                }
+                const rowClass = isCurrentUser ? 'class="current-user-row"' : '';
+
+                tableHTML += `<tr ${rowClass}>
+                <td>${index + 1}</td>
+                <td>${item.Member}</td>
+                <td>${item.Score}</td>
+            </tr>`;
+            });
+        } else {
+            tableHTML += '<tr><td colspan="3" style="text-align:center;">Здесь пока пусто</td></tr>';
+        }
+
+        if (!userIsInTop10 && myRankResponse.ok) {
+            const myRankData = await myRankResponse.json();
+
+            tableHTML += `
+            <tr class="user-rank-separator">
+                <td colspan="3">...</td>
+            </tr>
+            <tr class="out-of-top-rank">
+                <td>${myRankData.rank}</td>
+                <td>${currentUser} (Вы)</td>
+                <td>${myRankData.score}</td>
+            </tr>`;
+        }
+
+        tableHTML += '</table>';
+        resultArea.innerHTML = tableHTML;
+    }
+</script>
+</body>
+</html>
